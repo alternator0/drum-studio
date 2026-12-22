@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Drum Studio</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <!-- TOP TRANSPORT & PROJECT BAR -->
+  <header class="topbar">
+    <div class="tb-group">
+      <div class="brand"><span class="brand-dot"></span><span>Drum Studio</span></div>
+      <button id="importBtn" class="btn btn-primary btn-sm" title="Importuj nowe nagranie audio lub wideo coveru">＋ Nowy</button>
+      <button id="openFolderBtn" class="btn btn-sm btn-folder" title="Otwórz folder projektu">
+        <span id="folderName">Otwórz…</span><span class="caret">▾</span>
+      </button>
+      <div id="siblingPills" class="pill-group"></div>
+      <select id="draftSelect" class="select" title="Załaduj szkic startowy AI">
+        <option value="">Szkic AI…</option>
+      </select>
+      <button id="exportBtn" class="btn btn-sm" title="Eksportuj MIDI / MusicXML / MSCZ / PDF">Eksport</button>
+    </div>
+
+    <div class="tb-group">
+      <div class="transport">
+        <button id="prevBarBtn" class="icon-btn" title="Poprzedni takt (Shift+←)">⏮</button>
+        <button id="playBtn" class="icon-btn play-btn" title="Odtwórz / Pauza (Spacja)">▶</button>
+        <button id="recBtn" class="icon-btn rec-btn" title="Nagrywaj klawiaturą w czasie rzeczywistym (Tap-to-Record)">●</button>
+        <button id="nextBarBtn" class="icon-btn" title="Następny takt (Shift+→)">⏭</button>
+        <div class="timecode">
+          <span id="timeLabel">0:00.00</span>
+          <span id="barLabel" class="muted">Takt —</span>
+        </div>
+      </div>
+
+      <select id="audioMode" class="select" title="Źródło odsłuchu">
+        <option value="stems">Odsłuch: Stemy (S/M)</option>
+        <option value="drums">Odsłuch: Drums (mix)</option>
+        <option value="original">Odsłuch: Oryginał</option>
+        <option value="midi">Odsłuch: MIDI</option>
+        <option value="split_stems">L: Stemy / R: MIDI</option>
+        <option value="split_drums">L: Drums / R: MIDI</option>
+        <option value="both">Oba: Stemy + MIDI</option>
+      </select>
+
+      <select id="speedSelect" class="select select-xs" title="Tempo odtwarzania">
+        <option value="0.25">0.25×</option>
+        <option value="0.5">0.5×</option>
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+      </select>
+
+      <button id="metroBtn" class="btn btn-sm" title="Metronom (M)">Klik</button>
+      <button id="loopBarBtn" class="btn btn-sm" title="Zapętl bieżący takt (L)">Pętla</button>
+      <button id="toggleVideoBtn" class="btn btn-sm active" title="Pokaż / ukryj wideo">Wideo</button>
+      <button id="toggleThreshBtn" class="btn btn-sm" title="Inteligentne progi ghost / accent (nie psują ręcznych edycji)">Progi</button>
+    </div>
+  </header>
+
+  <!-- EDITOR TOOLBAR: TOOLS + SNAP + GRID + 14-DRUM PALETTE -->
+  <div class="editor-bar">
+    <div class="ed-group">
+      <button id="toolSelectBtn" class="btn btn-xs active" title="Tryb Zaznacz / Przesuń (klawisz Esc/1)">↖ Zaznacz</button>
+      <button id="toolPencilBtn" class="btn btn-xs" title="Tryb Rysuj nowe uderzenia (klawisz 2)">✎ Rysuj</button>
+      <span class="sep"></span>
+      <label class="inline-lbl">Siatka:
+        <select id="snapSelect" class="select select-xs">
+          <option value="1/4">1/4</option>
+          <option value="1/8">1/8</option>
+          <option value="1/16" selected>1/16</option>
+          <option value="1/32">1/32</option>
+          <option value="1/8T">1/8T</option>
+          <option value="1/16T">1/16T</option>
+          <option value="OFF">OFF</option>
+        </select>
+      </label>
+      <span class="sep"></span>
+      <label class="inline-lbl">BPM:
+        <input id="bpmInput" type="number" min="40" max="240" step="0.5" value="120" class="num-input" />
+      </label>
+      <button id="bpmHalfBtn" class="btn btn-xs" title="Podziel tempo na 2">÷2</button>
+      <button id="bpmDoubleBtn" class="btn btn-xs" title="Pomnóż tempo przez 2">×2</button>
+      <select id="timeSigSelect" class="select select-xs" title="Metrum">
+        <option value="4/4">4/4</option>
+        <option value="3/4">3/4</option>
+        <option value="2/4">2/4</option>
+        <option value="6/8">6/8</option>
+      </select>
+      <button id="setDownbeatBtn" class="btn btn-xs" title="Ustaw początek taktu ('Raz') w miejscu kursora">Ustaw „Raz”</button>
+      <div class="offset-ctrl" title="Przesuń siatkę względem całego audio (±5 s, precyzja 10 ms)">
+        <span>Przesuń:</span>
+        <button id="offsetDecBtn" class="btn btn-xs" style="height:18px;padding:0 4px;" title="−10 ms (Shift = −100 ms)">◀</button>
+        <input id="offsetSlider" type="range" min="-5" max="5" step="0.01" value="0" />
+        <button id="offsetIncBtn" class="btn btn-xs" style="height:18px;padding:0 4px;" title="+10 ms (Shift = +100 ms)">▶</button>
+        <span id="offsetVal" class="offset-val">+0.00s</span>
+        <button id="offsetResetBtn" class="btn btn-xs" style="height:18px;padding:0 4px;" title="Wyzeruj przesunięcie">0</button>
+      </div>
+    </div>
+
+    <div id="drumPalette" class="drum-palette" title="Wybierz instrument do rysowania (kliknij też, aby odsłuchać)"></div>
+
+    <div class="ed-group">
+      <button id="undoBtn" class="btn btn-xs" title="Cofnij (Ctrl+Z)" disabled>↶</button>
+      <button id="redoBtn" class="btn btn-xs" title="Ponów (Ctrl+Shift+Z)" disabled>↷</button>
+      <span id="saveStatus" class="status-badge">Gotowe</span>
+    </div>
+  </div>
+
+  <!-- LIVE THRESHOLDS POPOVER -->
+  <div id="threshPopover" class="popover hidden">
+    <div class="pop-head">
+      <strong>Progi dynamiczne MIDI</strong>
+      <label class="switch-inline"><input id="threshEnable" type="checkbox" /> Zastosuj do MIDI</label>
+    </div>
+    <div class="pop-grid">
+      <label>Ghost max vel: <span id="ghostVelVal">68</span>
+        <input id="ghostVelSlider" type="range" min="20" max="100" value="68" />
+      </label>
+      <label>Ghost spadek dB (vs lokalne p75): <span id="ghostDbVal">5.5</span>
+        <input id="ghostDbSlider" type="range" min="2" max="16" step="0.5" value="5.5" />
+      </label>
+      <label>Accent min vel: <span id="accentVelVal">98</span>
+        <input id="accentVelSlider" type="range" min="65" max="126" value="98" />
+      </label>
+      <label>Accent skok dB (vs mediana): <span id="accentDbVal">3.8</span>
+        <input id="accentDbSlider" type="range" min="1" max="12" step="0.2" value="3.8" />
+      </label>
+    </div>
+    <div class="pop-note">
+      Aktualizuje <b>ghost (●)</b> i <b>accent &gt;</b> bezpośrednio w MIDI, ale <b>nigdy nie nadpisuje</b> uderzeń ręcznie dodanych lub zmienionych (zablokowanych 🔒).
+    </div>
+  </div>
+
+  <!-- BATCH SELECTION FLOATING BAR -->
+  <div id="batchBar" class="batch-bar hidden">
+    <span id="batchCount">Zaznaczono: 0</span>
+    <span class="sep"></span>
+    <select id="batchPitchSelect" class="select select-xs" title="Zmień instrument dla zaznaczonych"></select>
+    <button id="batchSetPitchBtn" class="btn btn-xs">Zmień instr.</button>
+    <button id="batchQuantBtn" class="btn btn-xs" title="Przyklej zaznaczenie do bieżącej siatki">Kwantyzuj</button>
+    <button id="batchVelDownBtn" class="btn btn-xs">Vel −10</button>
+    <button id="batchVelUpBtn" class="btn btn-xs">Vel +10</button>
+    <button id="batchGhostBtn" class="btn btn-xs" title="Przełącz Ghost (G)">Ghost (G)</button>
+    <button id="batchAccentBtn" class="btn btn-xs" title="Przełącz Akcent (A)">Akcent (A)</button>
+    <button id="batchLockBtn" class="btn btn-xs" title="Zablokuj przed zmianą progów">🔒 Blokuj</button>
+    <button id="batchUnlockBtn" class="btn btn-xs" title="Odblokuj (pozwól progom zmieniać)">🔓 Odblokuj</button>
+    <button id="batchDelBtn" class="btn btn-xs btn-danger" title="Usuń zaznaczone (Del)">Usuń</button>
+  </div>
+
+  <!-- WORKSPACE -->
+  <main class="workspace">
+    <!-- UPPER: VIDEO (left) + COLLAPSIBLE WAVEFORMS (right) -->
+    <section id="upperPane" class="upper-pane">
+      <div id="videoPane" class="video-pane">
+        <video id="coverVideo" muted playsinline preload="auto"></video>
+        <div id="videoPlaceholder" class="video-placeholder">
+          <div class="vp-icon">🎬</div>
+          <div class="vp-title">Brak nagrania wideo</div>
+          <div class="vp-sub">Kliknij <b>＋ Nowy</b>, aby wgrać wideo coveru (<code>.mp4</code>/<code>.mov</code>) — zobaczysz uderzenia w kadrze razem z falami i nutami.</div>
+        </div>
+        <div id="videoOverlay" class="video-overlay hidden">
+          <span id="videoTimeBadge">0:00.000</span>
+          <span class="muted">Alt+←/→ klatka</span>
+        </div>
+      </div>
+
+      <div id="vSplitter" class="v-splitter" title="Zmień szerokość wideo"></div>
+
+      <div id="wavePane" class="wave-pane">
+        <div class="wave-toolbar">
+          <div class="wt-group">
+            <button id="collapseAllBtn" class="btn btn-xs" title="Zwiń / rozwiń wszystkie ścieżki audio">▸ Zwiń ścieżki</button>
+            <button id="toggleDrumsepBtn" class="btn btn-xs" title="Zwiń / rozwiń całą grupę DrumSep (6 ścieżek)">DrumSep ▾</button>
+            <span class="sep"></span>
+            <div class="seg-group" title="Tryb wyświetlania słupków MIDI na falach">
+              <button class="seg-btn active" data-overlay="per_stem">Rozbity</button>
+              <button class="seg-btn" data-overlay="master">Na głównej</button>
+              <button class="seg-btn" data-overlay="all_every">Wszystko wszędzie</button>
+            </div>
+            <span class="sep"></span>
+            <div class="seg-group" title="Tryb wyrównania rytmu (przełącznik niedestrukcyjny)">
+              <button class="seg-btn active" data-warp="constant" title="Stała siatka BPM + oryginalne audio">Stała</button>
+              <button class="seg-btn" data-warp="elastic" title="Elastyczna siatka bitów podąza za perkusistą (bez psucia audio)">Elastyczna</button>
+              <button class="seg-btn" data-warp="warped_audio" title="Wyprostowane audio (i opcjonalnie wideo) do równego BPM">Wyprostowane</button>
+            </div>
+            <button id="warpOpenBtn" class="btn btn-xs" title="Wykryj bity / Wyprostuj audio do równego rytmu">Wyprostuj…</button>
+            <button id="peakDetectBtn" class="btn btn-xs" title="Automatycznie wykryj piki z fali w zaznaczonym zakresie A–B">Wykryj piki</button>
+          </div>
+          <div class="wt-group">
+            <span id="audioStatus" class="status-badge">Gotowe</span>
+            <span id="loopInfo" class="loop-badge hidden"></span>
+            <button id="clearLoopBtn" class="btn btn-xs hidden">✕ A–B</button>
+            <span class="sep"></span>
+            <button id="zoomOutBtn" class="btn btn-xs">−</button>
+            <span id="zoomLabel" class="zoom-label">Całość</span>
+            <button id="zoomInBtn" class="btn btn-xs">+</button>
+            <button id="zoomBarBtn" class="btn btn-xs">2 takty</button>
+            <button id="zoomFitBtn" class="btn btn-xs">Całość</button>
+          </div>
+        </div>
+
+        <div class="wave-grid">
+          <div class="wave-head-row">
+            <div class="ruler-gutter">Ścieżki</div>
+            <div class="ruler-wrap"><canvas id="rulerCanvas" height="24"></canvas></div>
+          </div>
+          <div id="waveBody" class="wave-body">
+            <div class="gutter-col"><div id="laneGutters"></div></div>
+            <div id="canvasWrap" class="canvas-wrap">
+              <canvas id="waveCanvas"></canvas>
+            </div>
+          </div>
+          <div class="wave-foot-row">
+            <div class="foot-gutter"></div>
+            <div id="hScroll" class="h-scroll"><div id="hScrollInner"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="hSplitter" class="h-splitter" title="Zmień proporcję fal i nut"><div class="splitter-grip"></div></div>
+
+    <!-- LOWER: SHEET MUSIC -->
+    <section id="lowerPane" class="lower-pane">
+      <div class="score-toolbar">
+        <div id="statsBar" class="stats-bar">Otwórz projekt lub kliknij „＋ Nowy”.</div>
+        <div class="wt-group">
+          <label class="switch-inline"><input id="autoRenderChk" type="checkbox" checked /> Auto-nuty</label>
+          <button id="refreshScoreBtn" class="btn btn-xs" title="Przerenderuj nuty SVG teraz">↻ Odśwież nuty</button>
+          <span class="sep"></span>
+          <label class="switch-inline"><input id="autoScrollChk" type="checkbox" checked /> Auto-scroll</label>
+          <button id="scoreZoomOut" class="btn btn-xs">−</button>
+          <span id="scoreZoomLabel" class="zoom-label">100%</span>
+          <button id="scoreZoomIn" class="btn btn-xs">+</button>
+          <button id="scoreFitBtn" class="btn btn-xs">Dopasuj</button>
+          <a id="openPdfLink" class="btn btn-xs hidden" target="_blank" rel="noopener">PDF</a>
+        </div>
+      </div>
+      <div id="scoreScroll" class="score-scroll">
+        <div id="scorePages" class="score-pages"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOLDER BROWSER MODAL -->
+  <div id="folderModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head"><h3>Otwórz folder projektu</h3><button id="closeFolderModal" class="icon-btn">✕</button></div>
+      <div class="modal-row">
+        <input id="folderInput" type="text" placeholder="/sciezka/do/projektu" />
+        <button id="goPathBtn" class="btn btn-primary">Otwórz</button>
+      </div>
+      <div class="modal-sub"><button id="browseUpBtn" class="btn btn-xs">↑ W górę</button><span id="browseCurrent" class="muted mono"></span></div>
+      <div id="browseList" class="browse-list"></div>
+      <div id="folderModalErr" class="modal-error hidden"></div>
+    </div>
+  </div>
+
+  <!-- IMPORT / NEW PROJECT MODAL -->
+  <div id="importModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head"><h3>Nowy projekt (Import audio / wideo coveru)</h3><button id="closeImportModal" class="icon-btn">✕</button></div>
+      <div class="form-stack">
+        <label>Wybierz plik z komputera (`.mp4`, `.mov`, `.mkv`, `.mp3`, `.wav`, `.flac`):
+          <input id="importFileInput" type="file" accept="video/*,audio/*" />
+        </label>
+        <label>lub podaj pełną ścieżkę lokalną:
+          <input id="importPathInput" type="text" placeholder="/sciezka/do/coveru.mp4" />
+        </label>
+        <label>lub link YouTube / Instagram / TikTok (yt-dlp):
+          <input id="importUrlInput" type="text" placeholder="https://www.youtube.com/watch?v=..." />
+        </label>
+        <label>Tytuł projektu:
+          <input id="importTitleInput" type="text" placeholder="np. Moj_Cover_Perkusji" />
+        </label>
+        <div class="check-row">
+          <label class="switch-inline"><input id="impRoformerChk" type="checkbox" checked /> Separacja perkusji (BS-RoFormer-SW)</label>
+          <label class="switch-inline"><input id="impDrumsepChk" type="checkbox" checked /> 6 ścieżek bębnów (MDX23C-DrumSep)</label>
+        </div>
+        <div class="form-sub">Szkice AI do wygenerowania:</div>
+        <div class="check-grid">
+          <label class="switch-inline"><input type="checkbox" class="imp-var" value="0_empty" checked /> 0. Puste MIDI</label>
+          <label class="switch-inline"><input type="checkbox" class="imp-var" value="1_DSP" checked /> 1. ADTOF + DSP</label>
+          <label class="switch-inline"><input type="checkbox" class="imp-var" value="2_OaF_standalone" /> 2. OaF-Drums</label>
+          <label class="switch-inline"><input type="checkbox" class="imp-var" value="3_ADTOF_plus_OaF" /> 3. ADTOF + OaF</label>
+          <label class="switch-inline"><input type="checkbox" class="imp-var" value="4_MDX23C_DrumSep_plus_ADTOF" checked /> 4. DrumSep + ADTOF</label>
+        </div>
+        <div id="importProgressWrap" class="progress-wrap hidden">
+          <div class="progress-bar"><div id="importProgressFill" class="progress-fill"></div></div>
+          <div id="importProgressMsg" class="muted" style="font-size:11.5px;margin-top:4px;">Startuję…</div>
+        </div>
+        <div id="importError" class="modal-error hidden"></div>
+        <div class="modal-actions">
+          <button id="startImportBtn" class="btn btn-primary">Rozpocznij import</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EXPORT MODAL -->
+  <div id="exportModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head"><h3>Eksportuj projekt</h3><button id="closeExportModal" class="icon-btn">✕</button></div>
+      <div class="form-stack">
+        <label>Tytuł w nutach: <input id="expTitleInput" type="text" /></label>
+        <label>Autor / wykonawca: <input id="expComposerInput" type="text" /></label>
+        <label>Folder docelowy (puste = `exports/` w projekcie): <input id="expOutDirInput" type="text" placeholder="(opcjonalnie)" /></label>
+        <div class="check-grid">
+          <label class="switch-inline"><input type="checkbox" class="exp-fmt" value="mid_raw" checked /> MIDI (czas oryginalny)</label>
+          <label class="switch-inline"><input type="checkbox" class="exp-fmt" value="mid_quantized" checked /> MIDI (siatka / BPM)</label>
+          <label class="switch-inline"><input type="checkbox" class="exp-fmt" value="musicxml" checked /> MusicXML</label>
+          <label class="switch-inline"><input type="checkbox" class="exp-fmt" value="mscz" checked /> MuseScore (.mscz)</label>
+          <label class="switch-inline"><input type="checkbox" class="exp-fmt" value="pdf" checked /> PDF</label>
+        </div>
+        <div id="exportResult" class="export-result hidden"></div>
+        <div id="exportError" class="modal-error hidden"></div>
+        <div class="modal-actions">
+          <button id="runExportBtn" class="btn btn-primary">Eksportuj teraz</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SMART PEAK-TO-MIDI MODAL -->
+  <div id="peakModal" class="modal hidden">
+    <div class="modal-card" style="width:420px;">
+      <div class="modal-head"><h3>Wykryj piki z fali → MIDI</h3><button id="closePeakModal" class="icon-btn">✕</button></div>
+      <div class="form-stack">
+        <div class="muted" id="peakRangeLabel">Zakres: —</div>
+        <label>Ścieżka źródłowa (stem): <select id="peakStemSelect" class="select"></select></label>
+        <label>Docelowy instrument MIDI: <select id="peakPitchSelect" class="select"></select></label>
+        <label>Próg amplitudy: <span id="peakThrVal">-24 dB</span>
+          <input id="peakThrSlider" type="range" min="-48" max="-3" value="-24" />
+        </label>
+        <label>Minimalny odstęp (ms): <span id="peakGapVal">65 ms</span>
+          <input id="peakGapSlider" type="range" min="25" max="220" step="5" value="65" />
+        </label>
+        <div class="modal-actions">
+          <button id="runPeakBtn" class="btn btn-primary">Dodaj wykryte uderzenia</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WARP / BEAT ALIGNMENT MODAL -->
+  <div id="warpModal" class="modal hidden">
+    <div class="modal-card" style="width:450px;">
+      <div class="modal-head"><h3>Wyrównanie rytmu (Elastyczna siatka / Warp)</h3><button id="closeWarpModal" class="icon-btn">✕</button></div>
+      <div class="form-stack">
+        <div class="muted" id="warpMarkerInfo">Znaczniki bitów: 0</div>
+        <div style="display:flex;gap:6px;">
+          <button id="warpDetectBtn" class="btn btn-sm">1. Wykryj bity (beat-this)</button>
+          <button id="warpClearBtn" class="btn btn-sm">Wyczyść znaczniki</button>
+        </div>
+        <label>Docelowe stałe BPM (dla trybu Wyprostowane):
+          <input id="warpBpmInput" type="number" min="40" max="240" step="0.5" value="120" class="num-input" style="width:90px;" />
+        </label>
+        <label>Metoda prostowania perkusji:
+          <select id="warpMethodSelect" class="select">
+            <option value="slice" selected>Cięcie na bity (Beats — najczystsze ataki, faza 100%)</option>
+            <option value="rubberband">Rubberband (płynne rozciąganie ogonów i miksu)</option>
+          </select>
+        </label>
+        <label class="switch-inline"><input id="warpVideoChk" type="checkbox" checked /> Wyrównaj też wideo coveru (jeśli jest w projekcie)</label>
+        <div class="pop-note" style="margin-top:0;">
+          Oryginalne audio i wideo <b>nie są nadpisywane</b>. W trybie <b>Elastyczna</b> możesz przesuwać znaczniki bitów bezpośrednio na linijce taktów, a potem kliknąć „Wyprostuj audio”.
+        </div>
+        <div id="warpStatusMsg" class="muted" style="font-size:11.5px;"></div>
+        <div id="warpError" class="modal-error hidden"></div>
+        <div class="modal-actions">
+          <button id="warpUseElasticBtn" class="btn btn-sm">Użyj elastycznej siatki</button>
+          <button id="warpRunAudioBtn" class="btn btn-primary">2. Wyprostuj audio</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTEXT MENU & TOOLTIP -->
+  <div id="ctxMenu" class="ctx-menu hidden"></div>
+  <div id="tooltip" class="tooltip hidden"></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

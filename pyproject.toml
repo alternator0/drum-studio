@@ -1,0 +1,27 @@
+[project]
+name = "drum-studio"
+version = "1.0.0"
+description = "Interactive AI-assisted drum transcription & MIDI studio with cover video sync, waveforms, and live MuseScore sheet music"
+requires-python = ">=3.10,<3.13"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "librosa>=0.10",
+    "soundfile>=0.12",
+    "pretty-midi>=0.2.10",
+    "torch>=2.1",
+    "torchaudio>=2.1",
+    "audio-separator>=0.30",
+    "adtof-pytorch>=0.1.0",
+    "onnxruntime>=1.17",
+    "beat-this>=1.0",
+    "huggingface-hub>=0.23",
+    "yt-dlp>=2024.10",
+]
+
+[project.scripts]
+drum-studio = "backend.server:main"
+
+[tool.uv]
+package = false
