@@ -189,7 +189,69 @@ export function snapTime(t, overrideSnap = null, disable = false) {
   return Math.max(0, Math.min(state.duration || 9999, Math.round(snapped * 10000) / 10000));
 }
 
+export function getMeasureList() {
+  if (isElasticMode()) {
+    const ms = getElasticBeatTimes();
+    const bpb = Math.max(1, Math.round(getBeatsPerBar()));
+    const dbIdxs = [];
+    ms.forEach((mk, i) => { if (mk.is_downbeat) dbIdxs.push(i); });
+    const starts = dbIdxs.length >= 2
+      ? dbIdxs
+      : ms.map((_, i) => i).filter((i) => i % bpb === 0);
+    const out = [];
+    for (let k = 0; k < starts.length; k++) {
+      const i0 = starts[k];
+      const t0 = ms[i0].audio_t;
+      let t1;
+      if (k + 1 < starts.length) {
+        t1 = ms[starts[k + 1]].audio_t;
+      } else {
+        const lastDiff = (out.length ? (out[out.length - 1].audio_end - out[out.length - 1].audio_start) : getBarSec());
+        t1 = Math.min(state.duration || (t0 + lastDiff), t0 + lastDiff);
+        if (t1 <= t0 + 0.05) t1 = t0 + Math.max(0.25, lastDiff);
+      }
+      out.push({ num: k + 1, audio_start: t0, audio_end: t1 });
+    }
+    return out;
+  }
+
+  const bpm = state.warpMode === "warped_audio"
+    ? Math.max(40, Number(getWarp().target_bpm) || 120)
+    : Math.max(40, Number(getGrid().bpm) || 120);
+  const off = state.warpMode === "warped_audio"
+    ? (Number(getWarp().lead_offset_sec) || 0)
+    : (Number(getGrid().offset_sec) || 0);
+  const barSec = getBeatsPerBar() * (60 / bpm);
+
+  if (state.warpMode !== "warped_audio") {
+    const mpos = state.project?.render?.mpos || [];
+    if (mpos.length) return mpos;
+  }
+  const dur = Math.max(state.duration || barSec, barSec);
+  const out = [];
+  let idx = 0;
+  for (let t = off; t < dur - 0.01; t += barSec) {
+    if (t + barSec <= 0) continue;
+    out.push({ num: ++idx, audio_start: Math.max(0, t), audio_end: t + barSec });
+  }
+  return out;
+}
+
 export function getMeasureBoundsAt(audioSec) {
+  if (isElasticMode() || state.warpMode === "warped_audio") {
+    const list = getMeasureList();
+    if (list.length) {
+      if (audioSec < list[0].audio_start) {
+        return { num: 0, audio_start: 0, audio_end: Math.max(0.05, list[0].audio_start) };
+      }
+      for (let i = 0; i < list.length; i++) {
+        if (audioSec >= list[i].audio_start - 0.01 && audioSec < list[i].audio_end) {
+          return list[i];
+        }
+      }
+      return list[list.length - 1];
+    }
+  }
   const mpos = state.project?.render?.mpos || [];
   for (let i = 0; i < mpos.length; i++) {
     if (audioSec >= mpos[i].audio_start - 0.01 && audioSec < mpos[i].audio_end) {

@@ -11,6 +11,7 @@ import {
   getBarSec,
   getGrid,
   getMeasureBoundsAt,
+  getMeasureList,
   getWarp,
   mapTime,
   mediaUrl,
@@ -664,8 +665,22 @@ function wireUI() {
     state.metronome = !state.metronome;
     els.metroBtn.classList.toggle("active", state.metronome);
   };
-  els.prevBarBtn.onclick = () => seekTo(Math.max(0, getMeasureBoundsAt(state.audioTime - 0.05).audio_start - getBarSec()));
-  els.nextBarBtn.onclick = () => seekTo(getMeasureBoundsAt(state.audioTime).audio_end);
+  els.prevBarBtn.onclick = () => {
+    const list = getMeasureList();
+    if (!list.length) { seekTo(Math.max(0, state.audioTime - getBarSec())); return; }
+    const cur = getMeasureBoundsAt(state.audioTime);
+    const idx = list.findIndex((m) => m.num === cur.num);
+    if (idx > 0) seekTo(list[idx - 1].audio_start);
+    else seekTo(list[0].audio_start);
+  };
+  els.nextBarBtn.onclick = () => {
+    const list = getMeasureList();
+    if (!list.length) { seekTo(state.audioTime + getBarSec()); return; }
+    const cur = getMeasureBoundsAt(state.audioTime);
+    const idx = list.findIndex((m) => m.num === cur.num);
+    if (idx >= 0 && idx + 1 < list.length) seekTo(list[idx + 1].audio_start);
+    else seekTo(cur.audio_end);
+  };
   els.loopBarBtn.onclick = () => {
     if (state.loopBarNum !== null) { state.loopA = state.loopB = state.loopBarNum = null; }
     else {
@@ -895,7 +910,15 @@ function wireUI() {
     onMutate,
     onToast: toast,
     onSetDownbeat: setDownbeatAt,
-    onWarpMarkersChange: () => { scheduleSave(); drawAll(); },
+    onWarpMarkersChange: () => {
+      if (state.loopBarNum !== null) {
+        const list = getMeasureList();
+        const m = list.find((x) => x.num === state.loopBarNum);
+        if (m) { state.loopA = m.audio_start; state.loopB = m.audio_end; updateLoopUI(); }
+      }
+      scheduleSave();
+      drawAll();
+    },
     onPan: (targetSec) => {
       const maxS = Math.max(0, (state.duration || 10) - getWaveWidth() / state.pxPerSec);
       state.scrollSec = Math.max(0, Math.min(maxS, targetSec));
@@ -1336,6 +1359,12 @@ async function switchWarpMode(nextMode, forceReloadWarped = false) {
   }
 
   toast(nextMode === "elastic" ? "Elastyczna siatka włączona (oryginalne audio)" : nextMode === "warped_audio" ? `Wyprostowane audio (${w.target_bpm} BPM)` : "Stała siatka BPM");
+  // Reset active bar loop bounds cleanly onto the newly active grid
+  if (state.loopBarNum !== null) {
+    const m = getMeasureList().find((x) => x.num === state.loopBarNum) || getMeasureBoundsAt(state.audioTime);
+    if (m) { state.loopA = m.audio_start; state.loopB = m.audio_end; state.loopBarNum = m.num; }
+    updateLoopUI();
+  }
   scheduleSave();
   refreshGutters();
   fitWaveZoom();
