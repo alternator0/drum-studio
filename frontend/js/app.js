@@ -15,6 +15,7 @@ import {
   getWarp,
   mapTime,
   mediaUrl,
+  pitchInfo,
   pushUndo,
   snapTime,
   state,
@@ -26,7 +27,8 @@ const els = {
   siblingPills: $("siblingPills"), draftSelect: $("draftSelect"), exportBtn: $("exportBtn"),
   prevBarBtn: $("prevBarBtn"), playBtn: $("playBtn"), recBtn: $("recBtn"), nextBarBtn: $("nextBarBtn"),
   timeLabel: $("timeLabel"), barLabel: $("barLabel"),
-  audioMode: $("audioMode"), midiToggleBtn: $("midiToggleBtn"), lrSplitBtn: $("lrSplitBtn"), speedSelect: $("speedSelect"),
+  audioMode: $("audioMode"), midiToggleBtn: $("midiToggleBtn"), midiMixerBtn: $("midiMixerBtn"), lrSplitBtn: $("lrSplitBtn"), speedSelect: $("speedSelect"),
+  midiMixerPopover: $("midiMixerPopover"), midiMixerResetBtn: $("midiMixerResetBtn"), midiMixerList: $("midiMixerList"),
   metroBtn: $("metroBtn"), loopBarBtn: $("loopBarBtn"), toggleVideoBtn: $("toggleVideoBtn"), toggleThreshBtn: $("toggleThreshBtn"),
   toolSelectBtn: $("toolSelectBtn"), toolPencilBtn: $("toolPencilBtn"),
   snapSelect: $("snapSelect"), bpmInput: $("bpmInput"), bpmHalfBtn: $("bpmHalfBtn"), bpmDoubleBtn: $("bpmDoubleBtn"),
@@ -152,6 +154,55 @@ function updateCollapseButtons() {
   els.collapseAllBtn.textContent = allCollapsed ? "▾ Rozwiń ścieżki" : "▸ Zwiń ścieżki";
 }
 
+function renderMidiMixer() {
+  if (!els.midiMixerList) return;
+  const hits = state.project?.hits || [];
+  const counts = new Map();
+  for (const h of hits) {
+    const can = pitchInfo(h.pitch).pitch;
+    counts.set(can, (counts.get(can) || 0) + 1);
+  }
+  // Drop stale solo/mute entries for instruments no longer in MIDI
+  for (const p of Array.from(state.midiSolo)) if (!counts.has(p)) state.midiSolo.delete(p);
+  for (const p of Array.from(state.midiMute)) if (!counts.has(p)) state.midiMute.delete(p);
+
+  const hasFilter = state.midiSolo.size > 0 || state.midiMute.size > 0;
+  els.midiMixerBtn.classList.toggle("active", hasFilter);
+  els.midiMixerList.innerHTML = "";
+  if (counts.size === 0) {
+    els.midiMixerList.innerHTML = `<div class="muted" style="font-size:11px;padding:4px;">Brak nut w aktualnym MIDI.</div>`;
+    return;
+  }
+  const ordered = Array.from(counts.keys()).sort((a, b) => a - b);
+  for (const p of ordered) {
+    const info = pitchInfo(p);
+    const row = document.createElement("div");
+    row.className = "mm-row";
+    row.innerHTML = `<div class="mm-info"><span class="mm-dot" style="background:${info.color}"></span><span>${info.label}</span><span class="mm-cnt">(${counts.get(p)})</span></div>`;
+    const btns = document.createElement("div");
+    btns.className = "lane-btns";
+    const sB = document.createElement("button");
+    sB.className = "sm-btn solo" + (state.midiSolo.has(p) ? " active" : "");
+    sB.textContent = "S";
+    sB.onclick = () => {
+      if (state.midiSolo.has(p)) state.midiSolo.delete(p); else state.midiSolo.add(p);
+      renderMidiMixer();
+      writeLocalCache();
+    };
+    const mB = document.createElement("button");
+    mB.className = "sm-btn mute" + (state.midiMute.has(p) ? " active" : "");
+    mB.textContent = "M";
+    mB.onclick = () => {
+      if (state.midiMute.has(p)) state.midiMute.delete(p); else state.midiMute.add(p);
+      renderMidiMixer();
+      writeLocalCache();
+    };
+    btns.append(sB, mB);
+    row.appendChild(btns);
+    els.midiMixerList.appendChild(row);
+  }
+}
+
 function refreshStats() {
   if (!state.project) return;
   const hits = state.project.hits || [];
@@ -168,6 +219,7 @@ function refreshStats() {
     `<span style="color:#fde047">Ręczne 🔒: <b>${l}</b></span>`;
   els.undoBtn.disabled = state.undoStack.length === 0;
   els.redoBtn.disabled = state.redoStack.length === 0;
+  renderMidiMixer();
 }
 
 function toast(msg) {
@@ -198,6 +250,8 @@ function writeLocalCache() {
         fitMode: state.fitMode,
         trackScale: state.trackScale,
         snap: state.snap,
+        midiSolo: Array.from(state.midiSolo),
+        midiMute: Array.from(state.midiMute),
       },
     };
     localStorage.setItem(CACHE_LAST_DIR, state.dir);
@@ -339,6 +393,8 @@ async function openProject(dirPath) {
   state.redoStack = [];
   state.solo.clear();
   state.mute.clear();
+  state.midiSolo.clear();
+  state.midiMute.clear();
   // When DrumSep stems exist, mute mix/original tracks by default so S/M matches reality (user can solo/unmute either anytime!)
   const hasDrumsep = (p.stems || []).some((s) => s.group === "drumsep");
   if (hasDrumsep) {
@@ -373,6 +429,8 @@ async function openProject(dirPath) {
         cachedView = c.view;
         state.snap = c.view.snap || state.snap;
         if (typeof c.view.trackScale === "number") state.trackScale = c.view.trackScale;
+        if (Array.isArray(c.view.midiSolo)) state.midiSolo = new Set(c.view.midiSolo);
+        if (Array.isArray(c.view.midiMute)) state.midiMute = new Set(c.view.midiMute);
       }
     }
   } catch (_) {}
@@ -540,7 +598,9 @@ function toggleAudioMidiAB() {
   els.midiToggleBtn.classList.toggle("active", state.midiOn);
   audio.updateGains();
 
-  const label = goingToMidi ? "TYLKO MIDI" : `Ścieżki (${state.audioMode})`;
+  const label = goingToMidi
+    ? (state.midiSolo.size > 0 || state.midiMute.size > 0 ? "MIDI (mikser)" : "TYLKO MIDI")
+    : `Ścieżki (${state.audioMode})`;
   if (state.playing) {
     const rewindTo = state.loopA !== null ? state.loopA : state.playStartPos;
     seekTo(rewindTo);
@@ -761,6 +821,22 @@ function wireUI() {
     if (state.midiOn && state.playing) audio.resyncMidiCursor(audio.currentTime());
     audio.updateGains();
   };
+  els.midiMixerBtn.onclick = (e) => {
+    e.stopPropagation();
+    renderMidiMixer();
+    els.midiMixerPopover.classList.toggle("hidden");
+  };
+  els.midiMixerResetBtn.onclick = () => {
+    state.midiSolo.clear();
+    state.midiMute.clear();
+    renderMidiMixer();
+    writeLocalCache();
+  };
+  document.addEventListener("click", (e) => {
+    if (!els.midiMixerPopover.contains(e.target) && e.target !== els.midiMixerBtn) {
+      els.midiMixerPopover.classList.add("hidden");
+    }
+  });
   els.lrSplitBtn.onclick = () => {
     state.lrSplit = !state.lrSplit;
     if (state.lrSplit && !state.midiOn) {

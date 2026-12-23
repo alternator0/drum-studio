@@ -86,6 +86,12 @@ export const audio = {
     src.start();
   },
 
+  _midiPitchAudible(pitch) {
+    const can = pitchInfo(pitch).pitch;
+    if (state.midiSolo.size > 0) return state.midiSolo.has(can);
+    return !state.midiMute.has(can);
+  },
+
   _laneAudible(laneId) {
     if (state.solo.size > 0) return state.solo.has(laneId);
     return !state.mute.has(laneId);
@@ -233,7 +239,7 @@ export const audio = {
       }
     }
 
-    // MIDI hits
+    // MIDI hits (strictly uses independent MIDI mixer — NEVER affected by DrumSep audio S/M!)
     if (!state.midiOn && state.audioMode !== "midi_only") return;
     const hits = state.project.hits || [];
     while (this.midiCursorIdx < hits.length && hits[this.midiCursorIdx].time <= winEnd) {
@@ -241,7 +247,7 @@ export const audio = {
       if (h.time < curAudio - 0.03) continue;
       if (state.loopB !== null && h.time >= state.loopB) break;
       const info = pitchInfo(h.pitch);
-      if (!this._laneAudible(info.lane)) continue;
+      if (!this._midiPitchAudible(h.pitch)) continue;
       const buf = this.sampleBuffers.get(h.pitch) || this.sampleBuffers.get(info.pitch);
       if (!buf) continue;
       const when = Math.max(nowCtx, this.anchorCtxTime + (h.time - this.anchorAudioTime) / state.rate);

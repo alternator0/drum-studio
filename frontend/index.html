@@ -41,7 +41,8 @@
         <option value="midi_only">Audio: Wyciszone</option>
       </select>
 
-      <button id="midiToggleBtn" class="btn btn-sm midi-btn" title="Włącz / wyłącz odsłuch MIDI (Shift+M)">MIDI</button>
+      <button id="midiToggleBtn" class="btn btn-sm midi-btn" title="Włącz / wyłącz odsłuch MIDI (Shift+M) · A/B na Z">MIDI</button>
+      <button id="midiMixerBtn" class="btn btn-sm" title="Mikser MIDI (niezależny od DrumSep)">Mikser</button>
       <button id="lrSplitBtn" class="btn btn-sm" title="Rozdziel kanały: Audio w lewym uchu / MIDI w prawym">L/R</button>
 
       <select id="speedSelect" class="select select-xs" title="Tempo odtwarzania">
@@ -105,6 +106,15 @@
       <button id="redoBtn" class="btn btn-xs" title="Ponów (Ctrl+Shift+Z)" disabled>↷</button>
       <span id="saveStatus" class="status-badge">Gotowe</span>
     </div>
+  </div>
+
+  <!-- INDEPENDENT MIDI MIXER POPOVER (shows ONLY instruments present in current MIDI) -->
+  <div id="midiMixerPopover" class="popover hidden" style="width:240px;right:110px;">
+    <div class="pop-head">
+      <strong>Mikser MIDI</strong>
+      <button id="midiMixerResetBtn" class="btn btn-xs" title="Wyczyść wszystkie S/M w MIDI">Wszystko</button>
+    </div>
+    <div id="midiMixerList" class="midi-mixer-list"></div>
   </div>
 
   <!-- LIVE THRESHOLDS POPOVER -->

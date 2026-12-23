@@ -69,6 +69,9 @@ export const state = {
   playStartPos: 0,
   solo: new Set(),
   mute: new Set(),
+  // Independent MIDI mixer (decoupled from DrumSep audio stems!)
+  midiSolo: new Set(),     // canonical pitches soloed in MIDI
+  midiMute: new Set(),     // canonical pitches muted in MIDI
   // UI collapsing & overlay mode
   collapsedGroups: new Set(),
   collapsedTracks: new Set(),
