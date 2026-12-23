@@ -123,12 +123,12 @@ def make_linear_time_map(
     bpm: float,
     time_sig: str = "4/4",
     offset_sec: float = 0.0,
+    first_hit_sec: float | None = None,
 ) -> list[list[float]]:
-    """Build a clean linear audio_sec -> score_sec map anchored so offset_sec lands on bar 2 beat 1 (or bar 1 beat 1).
+    """Build a clean linear audio_sec -> score_sec map anchored to offset_sec.
 
-    If offset_sec <= 0.02, audio 0.0 maps to score 0.0.
-    If offset_sec > 0.02 (pickup / anacrusis), audio offset_sec lands on bar 2 beat 1,
-    while audio 0.0 lands cleanly inside bar 1 (clamped >= 0.0).
+    Avoids inserting a phantom empty Bar 1 when offset_sec is just a small leading silence:
+    only adds a pickup measure if an actual hit precedes offset_sec.
     """
     num, den = 4, 4
     if "/" in time_sig:
@@ -140,12 +140,15 @@ def make_linear_time_map(
     bar_sec = num * (4.0 / max(1, den)) * beat_sec
     off = float(offset_sec)
 
-    # Shift score axis so first musical downbeat at `off` sits cleanly on a bar line (supports negative & positive offsets!)
+    has_pickup = first_hit_sec is not None and off > 0.15 * beat_sec and first_hit_sec < off - 0.15 * beat_sec
     if abs(off) <= 0.02:
         shift = 0.0
-    else:
+    elif has_pickup:
         rem = off % bar_sec
         shift = (bar_sec - rem) if rem > 0.05 else 0.0
+    else:
+        # Map downbeat at `off` directly to score_sec = 0.0 (Bar 1 beat 1 — NO phantom rest bar!)
+        shift = -off
 
     end_t = max(float(duration) + 2.0, bar_sec * 4.0)
     pts = []

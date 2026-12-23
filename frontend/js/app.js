@@ -80,6 +80,22 @@ const els = {
 
 let saveTimer = null;
 let renderTimer = null;
+let lastVideoResyncAt = 0;
+let pendingVideoSeek = null;
+
+function requestVideoSeek(sec, force = false) {
+  const v = els.coverVideo;
+  if (!v || !v.src || v.readyState < 1) return;
+  if (v.seeking) {
+    // Queue latest position instead of cancelling the active decode!
+    pendingVideoSeek = sec;
+    return;
+  }
+  if (force || Math.abs(v.currentTime - sec) > 0.03) {
+    lastVideoResyncAt = performance.now();
+    try { v.currentTime = sec; } catch (_) {}
+  }
+}
 
 function decodeB64(b64) {
   const bin = atob(b64);
@@ -265,6 +281,8 @@ async function renderScoreNow(rebuildLinear = false) {
         dir: state.dir,
         hits: state.project.hits,
         grid: state.project.grid,
+        warp: state.project.warp || {},
+        warp_mode: state.warpMode,
         title: state.project.title,
         composer: state.project.composer || "",
         rebuild_linear_map: rebuildLinear,
@@ -433,6 +451,9 @@ async function openProject(dirPath) {
   if (restoredCache) {
     toast("Przywrócono zmiany z cache ✓");
     scheduleSave();
+    scheduleRenderScore(true);
+  } else if ((p.render?.warp_mode || "constant") !== state.warpMode) {
+    scheduleRenderScore(true);
   }
 
   // Peak stem dropdown
@@ -478,7 +499,7 @@ function seekTo(sec) {
   const c = Math.max(0, Math.min(state.duration || 0, sec));
   state.audioTime = c;
   state.playStartPos = c;
-  if (els.coverVideo.src) { try { els.coverVideo.currentTime = c; } catch (_) {} }
+  requestVideoSeek(c, true);
   if (state.playing) {
     audio.start(c);
     if (els.coverVideo.src) { els.coverVideo.playbackRate = state.rate; els.coverVideo.play().catch(() => {}); }
@@ -498,7 +519,7 @@ function play() {
   els.playBtn.textContent = "⏸";
   audio.start(state.audioTime);
   if (els.coverVideo.src) {
-    els.coverVideo.currentTime = state.audioTime;
+    requestVideoSeek(state.audioTime, false);
     els.coverVideo.playbackRate = state.rate;
     els.coverVideo.play().catch(() => {});
   }
@@ -597,13 +618,15 @@ function tick() {
     if (state.loopA !== null && state.loopB !== null && t >= state.loopB) {
       t = state.loopA;
       audio.start(t);
-      if (els.coverVideo.src) { try { els.coverVideo.currentTime = t; } catch (_) {} }
+      requestVideoSeek(t, true);
     } else if (state.duration > 0 && t >= state.duration) {
       pause(); state.audioTime = state.duration;
     }
     state.audioTime = t;
-    if (els.coverVideo.src && !els.coverVideo.paused && Math.abs(els.coverVideo.currentTime - t) > 0.08) {
-      try { els.coverVideo.currentTime = t; } catch (_) {}
+    // Never interrupt an active video seek; resync only on real drift (>0.22s) with cooldown!
+    const v = els.coverVideo;
+    if (v.src && !v.paused && !v.seeking && (performance.now() - lastVideoResyncAt) > 450 && Math.abs(v.currentTime - t) > 0.22) {
+      requestVideoSeek(t, true);
     }
     ensurePlayheadVisible();
     els.timeLabel.textContent = fmtTime(t);
@@ -678,6 +701,16 @@ function setDownbeatAt(sec) {
 
 function wireUI() {
   renderPalette();
+  els.coverVideo.addEventListener("seeked", () => {
+    if (pendingVideoSeek !== null) {
+      const target = pendingVideoSeek;
+      pendingVideoSeek = null;
+      if (Math.abs(els.coverVideo.currentTime - target) > 0.03) {
+        lastVideoResyncAt = performance.now();
+        try { els.coverVideo.currentTime = target; } catch (_) {}
+      }
+    }
+  });
 
   // Transport
   els.playBtn.onclick = togglePlay;
@@ -964,6 +997,7 @@ function wireUI() {
         if (m) { state.loopA = m.audio_start; state.loopB = m.audio_end; updateLoopUI(); }
       }
       scheduleSave();
+      scheduleRenderScore(true);
       drawAll();
     },
     onPan: (targetSec) => {
@@ -1198,6 +1232,7 @@ function wireModals() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           dir: state.dir, hits: state.project.hits, grid: state.project.grid,
+          warp: state.project.warp || {}, warp_mode: state.warpMode,
           title: els.expTitleInput.value.trim() || state.project.title,
           composer: els.expComposerInput.value.trim(),
           out_dir: els.expOutDirInput.value.trim() || undefined,
@@ -1424,6 +1459,7 @@ async function switchWarpMode(nextMode, forceReloadWarped = false) {
   refreshGutters();
   fitWaveZoom();
   drawAll();
+  renderScoreNow(true);
 }
 
 /* Boot */

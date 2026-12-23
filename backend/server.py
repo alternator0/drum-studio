@@ -24,7 +24,7 @@ from .models import DRUM_PALETTE, make_linear_time_map, normalize_hit
 from .peak_detector import detect_peaks_in_range
 from .pipeline import VIDEO_EXTS, build_project, download_url_with_ytdlp, migrate_legacy_manifest
 from .sample_builder import ensure_samples
-from .warper import detect_beat_markers, warp_project_audio
+from .warper import build_warp_segments, detect_beat_markers, warp_project_audio
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT / "frontend"
@@ -232,7 +232,9 @@ class DrumStudioHandler(BaseHTTPRequestHandler):
                 return
             target = _safe_child(base, rel)
             if target:
-                self._send_file(target, download_name=target.name if is_dl else None)
+                # Cache video locally so repeated seeking/scrubbing doesn't re-fetch HTTP ranges!
+                vid_cache = 3600 if (not is_dl and target.suffix.lower() in VIDEO_EXTS) else 0
+                self._send_file(target, cache_max_age=vid_cache, download_name=target.name if is_dl else None)
                 return
             self.send_error(HTTPStatus.FORBIDDEN)
             return
@@ -423,25 +425,53 @@ class DrumStudioHandler(BaseHTTPRequestHandler):
                 with RENDER_LOCK:
                     proj = _load_project(folder)
                     hits = [normalize_hit(h, i) for i, h in enumerate(body.get("hits", proj.get("hits") or []))]
-                    grid = body.get("grid") or proj.get("grid") or {}
+                    grid = dict(body.get("grid") or proj.get("grid") or {})
+                    warp = body.get("warp") or proj.get("warp") or {}
+                    warp_mode = str(body.get("warp_mode") or warp.get("mode") or "constant")
                     title = str(body.get("title", proj.get("title") or folder.name))
                     composer = str(body.get("composer", proj.get("composer") or ""))
-                    if body.get("rebuild_linear_map"):
-                        grid["time_map"] = make_linear_time_map(
-                            float(proj.get("duration") or 10.0),
+                    dur = float(proj.get("duration") or 10.0)
+                    first_h = min((h["time"] for h in hits), default=None)
+
+                    # Always build time_map from the ACTIVE grid mode (constant / elastic / warped_audio)!
+                    markers = warp.get("markers") or []
+                    if warp_mode == "elastic" and len(markers) >= 2:
+                        target_bpm = float(warp.get("target_bpm") or grid.get("bpm") or 120.0)
+                        _, raw_tm, _ = build_warp_segments(markers, dur, target_bpm)
+                        m0_score = float(markers[0]["audio_t"])
+                        import numpy as _np
+                        shift = float(_np.interp(m0_score, [p[0] for p in raw_tm], [p[1] for p in raw_tm]))
+                        render_tm = [[round(a, 4), round(max(0.0, s - shift), 4)] for a, s in raw_tm]
+                        render_grid = {**grid, "time_map": render_tm, "bpm": round(target_bpm, 2)}
+                    elif warp_mode == "warped_audio":
+                        w_bpm = float(warp.get("target_bpm") or grid.get("bpm") or 120.0)
+                        w_off = float(warp.get("lead_offset_sec") or 0.0)
+                        render_tm = make_linear_time_map(
+                            float(warp.get("warped_duration") or dur), w_bpm, str(grid.get("time_sig") or "4/4"), w_off, first_hit_sec=first_h
+                        )
+                        render_grid = {**grid, "time_map": render_tm, "bpm": round(w_bpm, 2)}
+                    elif body.get("rebuild_linear_map") or not grid.get("time_map"):
+                        render_tm = make_linear_time_map(
+                            dur,
                             float(grid.get("bpm") or 120.0),
                             str(grid.get("time_sig") or "4/4"),
                             float(grid.get("offset_sec") or 0.0),
+                            first_hit_sec=first_h,
                         )
+                        grid["time_map"] = render_tm
+                        render_grid = dict(grid)
+                    else:
+                        render_tm = grid["time_map"]
+                        render_grid = dict(grid)
                     renders_dir = folder / "renders"
                     info = render_drum_score(
                         hits=hits,
-                        grid=grid,
+                        grid=render_grid,
                         out_dir=renders_dir,
                         title="",
                         composer="",
                         write_pdf=False,
-                        duration=float(proj.get("duration") or 0.0),
+                        duration=dur,
                     )
                     new_ver = int((proj.get("render") or {}).get("version") or 1) + 1
                     render_obj = {
@@ -449,6 +479,8 @@ class DrumStudioHandler(BaseHTTPRequestHandler):
                         "svg_pages": info["svg_pages"],
                         "mpos": info["mpos"],
                         "spos": info["spos"],
+                        "time_map": render_tm,
+                        "warp_mode": warp_mode,
                         "rel_dir": "renders",
                     }
                     # Persist updated render & grid cleanly
@@ -606,9 +638,20 @@ class DrumStudioHandler(BaseHTTPRequestHandler):
                     need_score = any(f in formats for f in ("musicxml", "mscz", "pdf"))
                     if need_score:
                         tmp_render = folder / "renders"
+                        render_grid = dict(grid)
+                        warp = body.get("warp") or proj.get("warp") or {}
+                        wm = str(body.get("warp_mode") or warp.get("mode") or "constant")
+                        markers = warp.get("markers") or []
+                        if wm == "elastic" and len(markers) >= 2:
+                            t_bpm = float(warp.get("target_bpm") or render_grid.get("bpm") or 120.0)
+                            _, raw_tm, _ = build_warp_segments(markers, float(proj.get("duration") or 10.0), t_bpm)
+                            import numpy as _np
+                            sh = float(_np.interp(float(markers[0]["audio_t"]), [p[0] for p in raw_tm], [p[1] for p in raw_tm]))
+                            render_grid["time_map"] = [[round(a, 4), round(max(0.0, s - sh), 4)] for a, s in raw_tm]
+                            render_grid["bpm"] = round(t_bpm, 2)
                         render_drum_score(
                             hits=hits,
-                            grid=grid,
+                            grid=render_grid,
                             out_dir=tmp_render,
                             title=title,
                             composer=composer,

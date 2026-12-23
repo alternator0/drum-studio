@@ -365,11 +365,20 @@ export function updateScoreCursor(els, audioSec, allowAutoScroll = true) {
   const r = state.project?.render;
   if (!r) return;
   const mpos = r.mpos || [];
+  const scoreSecNow = audioToScoreSec(audioSec);
+  const scoreMs = scoreSecNow * 1000;
   let mi = -1;
   for (let i = 0; i < mpos.length; i++) {
-    if (audioSec >= mpos[i].audio_start - 0.02 && audioSec < mpos[i].audio_end) { mi = i; break; }
+    const s0 = typeof mpos[i].score_start === "number" ? mpos[i].score_start : (mpos[i].pos_ms / 1000);
+    const s1 = typeof mpos[i].score_end === "number" ? mpos[i].score_end : (i + 1 < mpos.length ? mpos[i + 1].pos_ms / 1000 : s0 + 4);
+    if (scoreSecNow >= s0 - 0.01 && scoreSecNow < s1) { mi = i; break; }
   }
-  if (mi === -1 && mpos.length && audioSec >= mpos[mpos.length - 1].audio_end) mi = mpos.length - 1;
+  if (mi === -1 && mpos.length) {
+    const last = mpos[mpos.length - 1];
+    const lastEnd = typeof last.score_end === "number" ? last.score_end : (last.pos_ms / 1000 + 4);
+    if (scoreSecNow >= lastEnd) mi = mpos.length - 1;
+    else if (scoreSecNow >= 0) mi = 0;
+  }
 
   if (mi !== state.activeMeasureIdx) {
     if (state.lastMeasureEl) state.lastMeasureEl.classList.remove("active");
@@ -398,7 +407,6 @@ export function updateScoreCursor(els, audioSec, allowAutoScroll = true) {
   }
 
   const spos = r.spos || [];
-  const scoreMs = audioToScoreSec(audioSec) * 1000;
   state.pageCursors.forEach((c) => c.classList.add("hidden"));
   if (spos.length && scoreMs >= 0) {
     let lo = 0, hi = spos.length - 1;

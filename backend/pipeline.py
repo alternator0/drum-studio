@@ -139,20 +139,25 @@ def download_url_with_ytdlp(url: str, out_dir: Path, progress: ProgressFn = _noo
     return media_path, vid_title
 
 
-def _probe_video_codec(video_path: Path) -> str:
+def _probe_video_info(video_path: Path) -> tuple[str, int, int, int]:
     try:
         res = subprocess.run(
             [
                 "ffprobe", "-v", "error", "-select_streams", "v:0",
-                "-show_entries", "stream=codec_name",
+                "-show_entries", "stream=codec_name,width,height,has_b_frames",
                 "-of", "default=noprint_wrappers=1:nokey=1",
                 str(video_path),
             ],
             capture_output=True, text=True, timeout=15,
         )
-        return (res.stdout or "").strip().lower()
+        lines = [x.strip() for x in (res.stdout or "").splitlines() if x.strip()]
+        codec = lines[0].lower() if len(lines) >= 1 else ""
+        w = int(lines[1]) if len(lines) >= 2 and lines[1].isdigit() else 0
+        h = int(lines[2]) if len(lines) >= 3 and lines[2].isdigit() else 0
+        bframes = int(lines[3]) if len(lines) >= 4 and lines[3].isdigit() else 1
+        return codec, w, h, bframes
     except Exception:
-        return ""
+        return "", 0, 0, 1
 
 
 def prepare_media(input_path: Path, out_dir: Path, sr: int = 44100) -> tuple[Path, Path, Optional[str], float]:
@@ -164,20 +169,25 @@ def prepare_media(input_path: Path, out_dir: Path, sr: int = 44100) -> tuple[Pat
     video_rel: Optional[str] = None
 
     if input_path.suffix.lower() in VIDEO_EXTS:
-        codec = _probe_video_codec(input_path)
+        codec, vw, vh, bframes = _probe_video_info(input_path)
         ext = input_path.suffix.lower()
-        if codec in ("h264", "vp8", "vp9", "av1") and ext in (".mp4", ".webm"):
-            dst = out_dir / f"video{ext}"
+        # Transcode anything heavy (VP9/AV1, >720p, B-frames) into ultra-fast-scrubbing H.264 with zero B-frames & short GOP!
+        already_fast = (codec == "h264" and ext == ".mp4" and bframes == 0 and max(vw, vh) <= 1280)
+        if already_fast:
+            dst = out_dir / "video.mp4"
             shutil.copy2(input_path, dst)
             video_rel = dst.name
         else:
             dst = out_dir / "video.mp4"
+            vf = "scale='if(gte(iw,ih),min(960,iw),-2)':'if(gte(iw,ih),-2,min(960,ih))'"
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-i", str(input_path),
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                    "-pix_fmt", "yuv420p", "-g", "24", "-keyint_min", "12",
-                    "-movflags", "+faststart", "-c:a", "aac", "-b:a", "192k",
+                    "-vf", vf,
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+                    "-tune", "fastdecode", "-bf", "0",
+                    "-pix_fmt", "yuv420p", "-g", "10", "-keyint_min", "5", "-sc_threshold", "0",
+                    "-movflags", "+faststart", "-c:a", "aac", "-b:a", "128k",
                     str(dst),
                 ],
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

@@ -270,7 +270,8 @@ export function getMeasureBoundsAt(audioSec) {
 }
 
 export function audioToScoreSec(t) {
-  const tm = getGrid().time_map;
+  // Single source of truth: always use the exact time_map that rendered the visible SVG/mpos/spos!
+  const tm = state.project?.render?.time_map || getGrid().time_map;
   if (!tm || tm.length < 2) return t;
   if (t <= tm[0][0]) return tm[0][1];
   const last = tm[tm.length - 1];
