@@ -47,6 +47,7 @@ html, body {
 .btn-danger { background: rgba(239, 68, 68, 0.2); border-color: #ef4444; color: #fecaca; }
 .btn-danger:hover { background: rgba(239, 68, 68, 0.35); }
 .btn.active { background: rgba(59, 130, 246, 0.24); border-color: var(--accent); color: #bfdbfe; }
+.midi-btn.active { background: rgba(74, 222, 128, 0.22); border-color: #4ade80; color: #bbf7d0; font-weight: 700; box-shadow: 0 0 8px rgba(74, 222, 128, 0.28); }
 .btn-folder { max-width: 170px; overflow: hidden; }
 #folderName { overflow: hidden; text-overflow: ellipsis; max-width: 135px; }
 .caret { color: var(--muted); font-size: 10px; }

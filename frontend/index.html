@@ -34,15 +34,15 @@
         </div>
       </div>
 
-      <select id="audioMode" class="select" title="Źródło odsłuchu">
-        <option value="stems">Odsłuch: Stemy (S/M)</option>
-        <option value="drums">Odsłuch: Drums (mix)</option>
-        <option value="original">Odsłuch: Oryginał</option>
-        <option value="midi">Odsłuch: MIDI</option>
-        <option value="split_stems">L: Stemy / R: MIDI</option>
-        <option value="split_drums">L: Drums / R: MIDI</option>
-        <option value="both">Oba: Stemy + MIDI</option>
+      <select id="audioMode" class="select" title="Źródło odsłuchu audio">
+        <option value="stems">Audio: Stemy (S/M)</option>
+        <option value="drums">Audio: Drums (mix)</option>
+        <option value="original">Audio: Oryginał</option>
+        <option value="midi_only">Audio: Wyciszone</option>
       </select>
+
+      <button id="midiToggleBtn" class="btn btn-sm midi-btn" title="Włącz / wyłącz odsłuch MIDI (Shift+M)">MIDI</button>
+      <button id="lrSplitBtn" class="btn btn-sm" title="Rozdziel kanały: Audio w lewym uchu / MIDI w prawym">L/R</button>
 
       <select id="speedSelect" class="select select-xs" title="Tempo odtwarzania">
         <option value="0.25">0.25×</option>

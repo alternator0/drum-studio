@@ -26,7 +26,7 @@ const els = {
   siblingPills: $("siblingPills"), draftSelect: $("draftSelect"), exportBtn: $("exportBtn"),
   prevBarBtn: $("prevBarBtn"), playBtn: $("playBtn"), recBtn: $("recBtn"), nextBarBtn: $("nextBarBtn"),
   timeLabel: $("timeLabel"), barLabel: $("barLabel"),
-  audioMode: $("audioMode"), speedSelect: $("speedSelect"),
+  audioMode: $("audioMode"), midiToggleBtn: $("midiToggleBtn"), lrSplitBtn: $("lrSplitBtn"), speedSelect: $("speedSelect"),
   metroBtn: $("metroBtn"), loopBarBtn: $("loopBarBtn"), toggleVideoBtn: $("toggleVideoBtn"), toggleThreshBtn: $("toggleThreshBtn"),
   toolSelectBtn: $("toolSelectBtn"), toolPencilBtn: $("toolPencilBtn"),
   snapSelect: $("snapSelect"), bpmInput: $("bpmInput"), bpmHalfBtn: $("bpmHalfBtn"), bpmDoubleBtn: $("bpmDoubleBtn"),
@@ -477,6 +477,7 @@ async function loadSiblings(dirPath) {
 function seekTo(sec) {
   const c = Math.max(0, Math.min(state.duration || 0, sec));
   state.audioTime = c;
+  state.playStartPos = c;
   if (els.coverVideo.src) { try { els.coverVideo.currentTime = c; } catch (_) {} }
   if (state.playing) {
     audio.start(c);
@@ -492,6 +493,7 @@ function seekTo(sec) {
 function play() {
   if (!state.project) return;
   if (state.audioTime >= state.duration - 0.05) state.audioTime = state.loopA ?? 0;
+  state.playStartPos = state.loopA !== null ? state.loopA : state.audioTime;
   state.playing = true;
   els.playBtn.textContent = "⏸";
   audio.start(state.audioTime);
@@ -499,6 +501,31 @@ function play() {
     els.coverVideo.currentTime = state.audioTime;
     els.coverVideo.playbackRate = state.rate;
     els.coverVideo.play().catch(() => {});
+  }
+}
+
+function toggleAudioMidiAB() {
+  if (!state.project) return;
+  const goingToMidi = state.audioMode !== "midi_only";
+  if (goingToMidi) {
+    state.prevAudioMode = state.audioMode || "stems";
+    state.audioMode = "midi_only";
+    state.midiOn = true;
+  } else {
+    state.audioMode = state.prevAudioMode && state.prevAudioMode !== "midi_only" ? state.prevAudioMode : "stems";
+    state.midiOn = false;
+  }
+  els.audioMode.value = state.audioMode;
+  els.midiToggleBtn.classList.toggle("active", state.midiOn);
+  audio.updateGains();
+
+  const label = goingToMidi ? "TYLKO MIDI" : `Ścieżki (${state.audioMode})`;
+  if (state.playing) {
+    const rewindTo = state.loopA !== null ? state.loopA : state.playStartPos;
+    seekTo(rewindTo);
+    toast(`A/B: ${label} · od ${fmtTime(rewindTo)}`);
+  } else {
+    toast(`A/B: ${label}`);
   }
 }
 
@@ -657,7 +684,7 @@ function wireUI() {
   els.recBtn.onclick = () => {
     state.recording = !state.recording;
     els.recBtn.classList.toggle("active", state.recording);
-    toast(state.recording ? "NAGRYWANIE: użyj klawiszy Z/X/C/V/B/A/S/D..." : "Gotowe");
+    toast(state.recording ? "NAGRYWANIE: użyj klawiszy K/X/C/V/B/A/S/D..." : "Gotowe");
     if (state.recording && !state.playing) play();
     drawAll();
   };
@@ -690,7 +717,27 @@ function wireUI() {
     updateLoopUI(); drawAll();
   };
   els.clearLoopBtn.onclick = () => { state.loopA = state.loopB = state.loopBarNum = null; updateLoopUI(); drawAll(); };
-  els.audioMode.onchange = () => { state.audioMode = els.audioMode.value; audio.updateGains(); };
+  els.audioMode.onchange = () => {
+    state.audioMode = els.audioMode.value;
+    if (state.audioMode !== "midi_only") state.prevAudioMode = state.audioMode;
+    audio.updateGains();
+  };
+  els.midiToggleBtn.onclick = () => {
+    state.midiOn = !state.midiOn;
+    els.midiToggleBtn.classList.toggle("active", state.midiOn);
+    if (state.midiOn && state.playing) audio.resyncMidiCursor(audio.currentTime());
+    audio.updateGains();
+  };
+  els.lrSplitBtn.onclick = () => {
+    state.lrSplit = !state.lrSplit;
+    if (state.lrSplit && !state.midiOn) {
+      state.midiOn = true;
+      els.midiToggleBtn.classList.add("active");
+      if (state.playing) audio.resyncMidiCursor(audio.currentTime());
+    }
+    els.lrSplitBtn.classList.toggle("active", state.lrSplit);
+    audio.updateGains();
+  };
   els.speedSelect.onchange = () => {
     state.rate = parseFloat(els.speedSelect.value) || 1;
     if (els.coverVideo.src) els.coverVideo.playbackRate = state.rate;
@@ -998,7 +1045,15 @@ function wireUI() {
       return;
     }
     if (e.key.toLowerCase() === "l" && !e.ctrlKey) { els.loopBarBtn.click(); return; }
-    if (e.key.toLowerCase() === "m" && !e.ctrlKey) { els.metroBtn.click(); return; }
+    if (e.key.toLowerCase() === "z" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat) toggleAudioMidiAB();
+      return;
+    }
+    if (e.key.toLowerCase() === "m" && !e.ctrlKey) {
+      if (e.shiftKey) els.midiToggleBtn.click();
+      else els.metroBtn.click();
+      return;
+    }
     if (e.key.toLowerCase() === "g" && state.selectedIds.size > 0) { els.batchGhostBtn.click(); return; }
 
     // Tap-to-record drum keys (or brush selection when not recording!)

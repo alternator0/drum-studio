@@ -43,7 +43,8 @@ Na Windowsie uruchom `start.bat`.
 |---|---|
 | `Spacja` | Play / Pauza |
 | `1` / `2` | Tryb Zaznacz / Tryb Rysuj (ołówek) |
-| `Z / X / Q / A / S / D` | Kick / Snare / Rim / High Tom / Mid Tom / Floor Tom |
+| `Z` | Przełącznik A/B: Ścieżki ↔ Tylko MIDI (gdy leci — cofa i odpala od początku!) |
+| `K / X / Q / A / S / D` | Kick / Snare / Rim / High Tom / Mid Tom / Floor Tom |
 | `C / W / E / B / R / V / T / F` | HH Cl / HH Ped / HH Open / Ride / Ride Bell / Crash 1 / Crash 2 / Splash |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Cofnij / Ponów |
 | `G` / `Del` | Przełącz Ghost / Usuń zaznaczone |

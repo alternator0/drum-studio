@@ -94,25 +94,26 @@ export const audio = {
   updateGains() {
     if (!this.ctx) return;
     const mode = state.audioMode;
-    const wantDrums = mode === "drums" || mode === "split_drums";
+    const wantDrums = mode === "drums";
     const wantOrig = mode === "original";
-    const audioPan = (mode === "split_stems" || mode === "split_drums") ? -0.9 : 0;
-    const midiPan = (mode === "split_stems" || mode === "split_drums") ? 0.9 : 0;
-    const wantMidi = mode === "midi" || mode === "split_stems" || mode === "split_drums" || mode === "both";
+    const audioMuted = mode === "midi_only";
+    const audioPan = state.lrSplit ? -0.9 : 0;
+    const midiPan = state.lrSplit ? 0.9 : 0;
+    const wantMidi = !!state.midiOn || audioMuted;
 
     for (const [sid, obj] of this.stemSources.entries()) {
       let g = 0;
-      if (state.solo.size > 0) {
+      if (audioMuted) {
+        g = 0.0;
+      } else if (state.solo.size > 0) {
         // Explicit Solo works on ANY track including Perkusja (mix) and Oryginał (mix)!
         g = state.solo.has(sid) ? 1.0 : 0.0;
       } else if (wantDrums) {
         g = (sid === "drums" || (!this.stemBuffers.has("drums") && sid === "original")) && !state.mute.has(sid) ? 1.0 : 0.0;
       } else if (wantOrig) {
         g = sid === "original" && !state.mute.has(sid) ? 1.0 : 0.0;
-      } else if (mode === "midi") {
-        g = 0.0;
       } else {
-        // stems / split_stems / both: every track obeys its own Mute button directly!
+        // stems: every track obeys its own Mute button directly!
         g = !state.mute.has(sid) ? 1.0 : 0.0;
       }
       obj.gain.gain.setTargetAtTime(g, this.ctx.currentTime, 0.01);
@@ -233,8 +234,7 @@ export const audio = {
     }
 
     // MIDI hits
-    const mode = state.audioMode;
-    if (mode === "stems" || mode === "drums" || mode === "original") return;
+    if (!state.midiOn && state.audioMode !== "midi_only") return;
     const hits = state.project.hits || [];
     while (this.midiCursorIdx < hits.length && hits[this.midiCursorIdx].time <= winEnd) {
       const h = hits[this.midiCursorIdx++];

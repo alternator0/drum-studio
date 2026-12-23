@@ -1,6 +1,6 @@
 /* Central state, 14-drum GM palette, snap grid math, Undo/Redo & threshold engine */
 export const DRUM_PALETTE = [
-  { pitch: 36, code: "K",  label: "Kick",       lane: "kick",  band: 0, color: "#a78bfa", shape: "circle",   key: "z", canGhost: false },
+  { pitch: 36, code: "K",  label: "Kick",       lane: "kick",  band: 0, color: "#a78bfa", shape: "circle",   key: "k", canGhost: false },
   { pitch: 38, code: "S",  label: "Snare",      lane: "snare", band: 1, color: "#60a5fa", shape: "square",   key: "x", canGhost: true },
   { pitch: 37, code: "Rm", label: "Rim / Side", lane: "snare", band: 1, color: "#93c5fd", shape: "diamond",  key: "q", canGhost: true },
   { pitch: 48, code: "T1", label: "High Tom",   lane: "toms",  band: 1, color: "#34d399", shape: "diamond",  key: "a", canGhost: true },
@@ -63,6 +63,10 @@ export const state = {
   metronome: false,
   rate: 1.0,
   audioMode: "stems",
+  midiOn: false,
+  lrSplit: false,
+  prevAudioMode: "stems",
+  playStartPos: 0,
   solo: new Set(),
   mute: new Set(),
   // UI collapsing & overlay mode
