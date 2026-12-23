@@ -2,8 +2,11 @@
 import { audio } from "./audio_engine.js";
 import {
   DRUM_PALETTE,
+  SNAP_DIVS,
   getBarSec,
+  getGrid,
   getMeasureBoundsAt,
+  getMeasureList,
   getWarp,
   isElasticMode,
   laneDefaultPitch,
@@ -104,6 +107,29 @@ export function wireEditor(els, cb) {
     return Math.max(0, Math.min(state.duration || 0, state.scrollSec + (clientX - r.left) / state.pxPerSec));
   };
 
+  // Snap loop edges/moves discretely to the active grid (defaults to 1/4 beat when Snap=OFF unless Alt is held)
+  const loopSnap = (t, altFree = false) => {
+    if (altFree) return Math.max(0, Math.min(state.duration || 9999, t));
+    const effSnap = (state.snap && state.snap !== "OFF") ? state.snap : "1/4";
+    return snapTime(t, effSnap, false);
+  };
+  const loopMinStep = () => {
+    const effSnap = (state.snap && state.snap !== "OFF") ? state.snap : "1/4";
+    const div = SNAP_DIVS[effSnap] || 1;
+    const bpm = state.warpMode === "warped_audio"
+      ? Math.max(40, Number(getWarp().target_bpm) || 120)
+      : Math.max(40, Number(getGrid().bpm) || 120);
+    return (60 / bpm) / div;
+  };
+  const hitTestLoopOnRuler = (s) => {
+    if (state.loopA === null || state.loopB === null) return null;
+    const edgeTol = 7 / state.pxPerSec;
+    if (Math.abs(s - state.loopA) <= edgeTol) return "loop_edge_a";
+    if (Math.abs(s - state.loopB) <= edgeTol) return "loop_edge_b";
+    if (s > state.loopA + edgeTol && s < state.loopB - edgeTol) return "loop_move";
+    return null;
+  };
+
   // Prevent browser middle-click autoscroll circle everywhere on timeline
   const blockAux = (e) => { if (e.button === 1) e.preventDefault(); };
   waveCanvas.addEventListener("auxclick", blockAux);
@@ -143,13 +169,48 @@ export function wireEditor(els, cb) {
       }
     }
     if (e.shiftKey) {
-      drag = { mode: "loop", startSec: s };
-      state.loopA = s; state.loopB = s + 0.08; state.loopBarNum = null;
+      const qs = loopSnap(s, e.altKey);
+      drag = { mode: "loop", startSec: qs };
+      state.loopA = qs; state.loopB = Math.min(state.duration || qs + loopMinStep(), qs + loopMinStep());
+      state.loopBarNum = null;
       cb.onLoopChange();
-    } else {
-      drag = { mode: "scrub" };
-      cb.onSeek(s);
+      cb.onRedraw();
+      return;
     }
+    // Resize or slide existing A-B / Bar loop discretely on the grid!
+    const lHit = hitTestLoopOnRuler(s);
+    if (lHit === "loop_edge_a" || lHit === "loop_edge_b") {
+      drag = { mode: lHit };
+      return;
+    }
+    if (lHit === "loop_move") {
+      drag = {
+        mode: "loop_move",
+        grabOffset: s - state.loopA,
+        loopLen: state.loopB - state.loopA,
+        wasBarLoop: state.loopBarNum !== null,
+      };
+      return;
+    }
+    drag = { mode: "scrub" };
+    cb.onSeek(s);
+  });
+
+  // Update ruler cursor when hovering loop edges / body
+  rulerCanvas.addEventListener("mousemove", (e) => {
+    if (drag || !state.project) return;
+    const s = xToSec(e.clientX, rulerCanvas);
+    if (isElasticMode()) {
+      const ms = getWarp().markers || [];
+      if (ms.some((m) => Math.abs(m.audio_t - s) <= 8 / state.pxPerSec)) {
+        rulerCanvas.style.cursor = "col-resize";
+        return;
+      }
+    }
+    const lHit = hitTestLoopOnRuler(s);
+    rulerCanvas.style.cursor = (lHit === "loop_edge_a" || lHit === "loop_edge_b")
+      ? "ew-resize"
+      : (lHit === "loop_move" ? "grab" : "pointer");
   });
 
   // Double-click ruler in Elastic mode adds a new Warp Marker!
@@ -266,9 +327,12 @@ export function wireEditor(els, cb) {
     if (e.button !== 0) return;
 
     if (e.shiftKey) {
-      drag = { mode: "loop", startSec: rawT };
-      state.loopA = rawT; state.loopB = rawT + 0.08; state.loopBarNum = null;
+      const qs = loopSnap(rawT, e.altKey);
+      drag = { mode: "loop", startSec: qs };
+      state.loopA = qs; state.loopB = Math.min(state.duration || qs + loopMinStep(), qs + loopMinStep());
+      state.loopBarNum = null;
       cb.onLoopChange();
+      cb.onRedraw();
       return;
     }
 
@@ -411,10 +475,58 @@ export function wireEditor(els, cb) {
       return;
     }
     if (drag.mode === "loop") {
-      const s = xToSec(e.clientX, waveCanvas);
+      const s = loopSnap(xToSec(e.clientX, waveCanvas), e.altKey);
+      const minS = loopMinStep();
       state.loopA = Math.min(drag.startSec, s);
       state.loopB = Math.max(drag.startSec, s);
-      if (state.loopB - state.loopA < 0.08) state.loopB = state.loopA + 0.08;
+      if (state.loopB - state.loopA < minS * 0.9) {
+        state.loopB = Math.min(state.duration || (state.loopA + minS), state.loopA + minS);
+      }
+      state.loopBarNum = null;
+      cb.onLoopChange();
+      cb.onRedraw();
+      return;
+    }
+    if (drag.mode === "loop_edge_a") {
+      const s = loopSnap(xToSec(e.clientX, rulerCanvas), e.altKey);
+      state.loopA = Math.max(0, Math.min(state.loopB - loopMinStep(), s));
+      state.loopBarNum = null;
+      cb.onLoopChange();
+      cb.onRedraw();
+      return;
+    }
+    if (drag.mode === "loop_edge_b") {
+      const s = loopSnap(xToSec(e.clientX, rulerCanvas), e.altKey);
+      state.loopB = Math.min(state.duration || s, Math.max(state.loopA + loopMinStep(), s));
+      state.loopBarNum = null;
+      cb.onLoopChange();
+      cb.onRedraw();
+      return;
+    }
+    if (drag.mode === "loop_move") {
+      const rawA = xToSec(e.clientX, rulerCanvas) - drag.grabOffset;
+      if (drag.wasBarLoop && !e.altKey) {
+        // Snap full-bar loop discretely from bar to bar (works on constant, elastic, AND warped grids!)
+        const list = getMeasureList();
+        if (list.length) {
+          let best = list[0], bestD = Math.abs(list[0].audio_start - rawA);
+          for (const m of list) {
+            const d = Math.abs(m.audio_start - rawA);
+            if (d < bestD) { bestD = d; best = m; }
+          }
+          state.loopA = best.audio_start;
+          state.loopB = best.audio_end;
+          state.loopBarNum = best.num;
+          cb.onLoopChange();
+          cb.onRedraw();
+          return;
+        }
+      }
+      const maxA = Math.max(0, (state.duration || drag.loopLen) - drag.loopLen);
+      const qA = Math.max(0, Math.min(maxA, loopSnap(rawA, e.altKey)));
+      state.loopA = qA;
+      state.loopB = Math.min(state.duration || (qA + drag.loopLen), qA + drag.loopLen);
+      state.loopBarNum = null;
       cb.onLoopChange();
       cb.onRedraw();
       return;
